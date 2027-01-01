@@ -8,7 +8,7 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #player { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
-  #volume {
+  #label {
     position: fixed; top: 6%; right: 5%; padding: 0.4em 0.8em; border-radius: 0.3em;
     background: rgba(0, 0, 0, 0.75); color: #fff; font: bold 4vh sans-serif;
     visibility: hidden; pointer-events: none;
@@ -17,14 +17,16 @@
 </head>
 <body>
 <div id="player"></div>
-<div id="volume"></div>
+<div id="label"></div>
 <script>
 (function () {
   var DEFAULT_VIDEO = 'M7lc1UVf-VE';
   var VOLUME_STEP = 10;
+  var SEEK_STEP = 10;
   var player = null;
   var volume = 100;
   var hideTimer;
+  var seekTarget = null;
 
   function report(event, extra) {
     if (!window.ReactNativeWebView) { return; }
@@ -49,17 +51,32 @@
     } catch (e) { return 100; }
   }
 
+  function showLabel(text) {
+    var label = document.getElementById('label');
+    label.textContent = text;
+    label.style.visibility = 'visible';
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () {
+      label.style.visibility = 'hidden';
+      seekTarget = null;
+    }, 1500);
+  }
+
+  // Quick presses add up: the player reports the new time only after a delay.
+  function seek(step) {
+    var from = seekTarget === null ? player.getCurrentTime() : seekTarget;
+    seekTarget = Math.max(0, from + step);
+    player.seekTo(seekTarget, true);
+    showLabel(step > 0 ? '+10 секунд' : '−10 секунд');
+  }
+
   // Own volume, for speakers that the Fire TV remote cannot control.
   function changeVolume(step) {
     volume = Math.max(0, Math.min(100, volume + step));
     player.unMute();
     player.setVolume(volume);
     try { window.localStorage.setItem('volume', String(volume)); } catch (e) { /* not saved */ }
-    var label = document.getElementById('volume');
-    label.textContent = 'Громкость ' + volume + '%';
-    label.style.visibility = 'visible';
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(function () { label.style.visibility = 'hidden'; }, 1500);
+    showLabel('Громкость ' + volume + '%');
     report('volume', {volume: volume});
   }
 
@@ -88,12 +105,24 @@
     });
   };
 
-  // Keys reach this page only while the YouTube frame has no focus.
+  // Keys reach this page only while the YouTube frame has no focus, and Left or
+  // Right would move the focus there. Handle them here and take the focus back.
+  window.addEventListener('blur', function () {
+    setTimeout(function () {
+      if (document.activeElement) { document.activeElement.blur(); }
+      window.focus();
+    }, 0);
+  });
   document.addEventListener('keydown', function (e) {
     if (!player) { return; }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       changeVolume(e.key === 'ArrowUp' ? VOLUME_STEP : -VOLUME_STEP);
+      return;
+    }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      seek(e.key === 'ArrowRight' ? SEEK_STEP : -SEEK_STEP);
       return;
     }
     if (e.key !== 'Enter' || e.repeat) { return; }
