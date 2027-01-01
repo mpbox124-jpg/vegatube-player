@@ -40,7 +40,19 @@
       state: player.getPlayerState(),
       muted: player.isMuted(),
       volume: player.getVolume(),
+      live: isLive(),
     };
+  }
+
+  // The next two use undocumented player methods, which may disappear.
+  function isLive() {
+    try { return Boolean(player.getVideoData().isLive); } catch (e) { return false; }
+  }
+
+  function errorDetail() {
+    try {
+      return String(JSON.parse(player.getDebugText()).debug_error || '').slice(0, 300);
+    } catch (e) { return ''; }
   }
 
   // Storage may be unavailable; the volume then starts at 100 for each video.
@@ -80,8 +92,9 @@
     report('volume', {volume: volume});
   }
 
-  // ?v=VIDEO_ID selects the video.
+  // ?v=VIDEO_ID selects the video, &t=SECONDS the place to start from.
   var match = /[?&]v=([\w-]{11})(&|$)/.exec(location.search);
+  var start = /[?&]t=(\d+)(&|$)/.exec(location.search);
 
   window.onYouTubeIframeAPIReady = function () {
     var created = new window.YT.Player('player', {
@@ -90,6 +103,7 @@
       videoId: match ? match[1] : DEFAULT_VIDEO,
       playerVars: {
         autoplay: 1, controls: 1, playsinline: 1, origin: location.origin,
+        start: start ? Number(start[1]) : 0,
       },
       events: {
         onReady: function () {
@@ -100,7 +114,9 @@
           player.playVideo();
         },
         onStateChange: function (e) { report('state', {state: e.data}); },
-        onError: function (e) { report('youtube-error', {code: e.data}); },
+        onError: function (e) { 
+          report('youtube-error', {code: e.data, detail: errorDetail()});
+        },
       },
     });
   };
