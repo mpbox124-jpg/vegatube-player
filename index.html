@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>VegaTube player</title>
+<!-- YouTube identifies the embedding site by Referer; without it: error 153. -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #player { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+</style>
+</head>
+<body>
+<div id="player"></div>
+<script>
+(function () {
+  var DEFAULT_VIDEO = 'M7lc1UVf-VE';
+  var player = null;
+
+  function report(event, extra) {
+    if (!window.ReactNativeWebView) { return; }
+    window.ReactNativeWebView.postMessage(
+      JSON.stringify(Object.assign({event: event}, extra || {})));
+  }
+
+  function facts() {
+    return {
+      time: Math.round(player.getCurrentTime() * 10) / 10,
+      state: player.getPlayerState(),
+      muted: player.isMuted(),
+      volume: player.getVolume(),
+    };
+  }
+
+  // ?v=VIDEO_ID selects the video.
+  var match = /[?&]v=([\w-]{11})(&|$)/.exec(location.search);
+
+  window.onYouTubeIframeAPIReady = function () {
+    var created = new window.YT.Player('player', {
+      width: '100%',
+      height: '100%',
+      videoId: match ? match[1] : DEFAULT_VIDEO,
+      playerVars: {
+        autoplay: 1, controls: 1, playsinline: 1, origin: location.origin,
+      },
+      events: {
+        onReady: function () {
+          player = created;
+          report('ready');
+          player.playVideo();
+        },
+        onStateChange: function (e) { report('state', {state: e.data}); },
+        onError: function (e) { report('youtube-error', {code: e.data}); },
+      },
+    });
+  };
+
+  // Keys reach this page only while the YouTube frame has no focus.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.repeat || !player) { return; }
+    e.preventDefault();
+    var state = player.getPlayerState();
+    if (state === 1 || state === 3) { player.pauseVideo(); }
+    else { player.playVideo(); }
+  });
+
+  setInterval(function () {
+    if (player && player.getPlayerState() === 1) { report('progress', facts()); }
+  }, 5000);
+
+  var api = document.createElement('script');
+  api.src = 'https://www.youtube.com/iframe_api';
+  api.onerror = function () {
+    report('fatal', {message: 'YouTube is unreachable'});
+  };
+  document.head.appendChild(api);
+  report('page-ready', {url: location.href});
+})();
+</script>
+</body>
+</html>
