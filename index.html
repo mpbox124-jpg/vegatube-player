@@ -8,14 +8,23 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #player { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #volume {
+    position: fixed; top: 6%; right: 5%; padding: 0.4em 0.8em; border-radius: 0.3em;
+    background: rgba(0, 0, 0, 0.75); color: #fff; font: bold 4vh sans-serif;
+    visibility: hidden; pointer-events: none;
+  }
 </style>
 </head>
 <body>
 <div id="player"></div>
+<div id="volume"></div>
 <script>
 (function () {
   var DEFAULT_VIDEO = 'M7lc1UVf-VE';
+  var VOLUME_STEP = 10;
   var player = null;
+  var volume = 100;
+  var hideTimer;
 
   function report(event, extra) {
     if (!window.ReactNativeWebView) { return; }
@@ -32,6 +41,28 @@
     };
   }
 
+  // Storage may be unavailable; the volume then starts at 100 for each video.
+  function loadVolume() {
+    try {
+      var saved = parseInt(window.localStorage.getItem('volume'), 10);
+      return saved >= 0 && saved <= 100 ? saved : 100;
+    } catch (e) { return 100; }
+  }
+
+  // Own volume, for speakers that the Fire TV remote cannot control.
+  function changeVolume(step) {
+    volume = Math.max(0, Math.min(100, volume + step));
+    player.unMute();
+    player.setVolume(volume);
+    try { window.localStorage.setItem('volume', String(volume)); } catch (e) { /* not saved */ }
+    var label = document.getElementById('volume');
+    label.textContent = 'Громкость ' + volume + '%';
+    label.style.visibility = 'visible';
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () { label.style.visibility = 'hidden'; }, 1500);
+    report('volume', {volume: volume});
+  }
+
   // ?v=VIDEO_ID selects the video.
   var match = /[?&]v=([\w-]{11})(&|$)/.exec(location.search);
 
@@ -46,6 +77,8 @@
       events: {
         onReady: function () {
           player = created;
+          volume = loadVolume();
+          player.setVolume(volume);
           report('ready');
           player.playVideo();
         },
@@ -57,7 +90,13 @@
 
   // Keys reach this page only while the YouTube frame has no focus.
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter' || e.repeat || !player) { return; }
+    if (!player) { return; }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      changeVolume(e.key === 'ArrowUp' ? VOLUME_STEP : -VOLUME_STEP);
+      return;
+    }
+    if (e.key !== 'Enter' || e.repeat) { return; }
     e.preventDefault();
     var state = player.getPlayerState();
     if (state === 1 || state === 3) { player.pauseVideo(); }
